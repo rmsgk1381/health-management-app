@@ -1,4 +1,6 @@
+import re
 from datetime import datetime, timezone
+from decimal import Decimal
 from uuid import UUID
 
 from fastapi import Depends, FastAPI, Request, Response
@@ -6,7 +8,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, EmailStr, Field, field_validator, AwareDatetime
 from sqlalchemy.orm import Session
 
 from database import get_db
@@ -40,6 +42,33 @@ from session_service import (
 class HealthResponse(BaseModel):
     status: str
 
+class WeightRecordCreate(BaseModel):
+    weight_kg: Decimal
+    note: str | None = Field(default=None, max_length=500)
+
+    @field_validator("weight_kg", mode="before")
+    @classmethod
+    def parse_weight_kg(cls, value: object) -> Decimal:
+        if not isinstance(value, str):
+            raise ValueError("weight_kg는 문자열이어야 합니다.")
+        match = re.fullmatch(r"[0-9]+(?:\.[0-9]+)?", value)
+        if match is None:
+            raise ValueError("허용된 십진수 형식이 아닙니다.")
+        decimal_value = Decimal(value)
+        exponent = decimal_value.as_tuple().exponent
+        if not isinstance(exponent, int):
+            raise ValueError("유효한 십진수 형식이 아닙니다.")
+        if exponent < -2:
+            raise ValueError("소수점 아래는 최대 두 자리까지 허용됩니다.")
+        if Decimal("0.10") > decimal_value or Decimal("500.00") < decimal_value:
+            raise ValueError("체중은 0.10 이상 500.00 이하여야 합니다.")
+        return decimal_value
+
+class WeightRecordResponse(BaseModel):
+    id: UUID
+    weight_kg: Decimal
+    created_at: AwareDatetime
+    note: str | None
 
 class RegisterRequest(BaseModel):
     email: EmailStr
