@@ -1,8 +1,8 @@
-from settings import settings
-from sqlalchemy import create_engine
-from sqlalchemy import URL
-from sqlalchemy.orm import sessionmaker
+from sqlalchemy import URL, create_engine
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+from sqlalchemy.orm import sessionmaker
+
+from settings import settings
 
 database_url = URL.create(
     "postgresql+psycopg",
@@ -10,7 +10,7 @@ database_url = URL.create(
     password=settings.POSTGRES_PASSWORD,
     host=settings.POSTGRES_HOST,
     port=settings.POSTGRES_PORT,
-    database=settings.POSTGRES_DB
+    database=settings.POSTGRES_DB,
 )
 
 engine = create_engine(database_url)

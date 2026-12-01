@@ -1,10 +1,10 @@
-from settings import settings
 from security import (
     hash_password,
     is_allowed_origin,
     normalize_email,
     verify_password,
 )
+from settings import settings
 
 # 이메일 양끝 공백을 제거하고 소문자로 정규화하는지 확인한다.
 def test_normalize_email_strips_whitespace_lowercases():

@@ -11,22 +11,22 @@ def test_weight_request_parses_decimal_string() -> None:
 
     assert payload.weight_kg == Decimal("70.50")
 
-# 소수 자릿수가 2자리를 넘는 체중 문자열을 거부하는지 확인한다.
 @pytest.mark.parametrize("weight", ["70.555", "70.500"])
+# 소수 자릿수가 2자리를 넘는 체중 문자열을 거부하는지 확인한다.
 def test_weight_request_rejects_more_than_two_decimal_places(
     weight: str,
 ) -> None:
     with pytest.raises(ValidationError):
         WeightRecordCreate.model_validate({"weight_kg": weight})
 
-# 허용 범위를 벗어난 체중 문자열을 거부하는지 확인한다.
 @pytest.mark.parametrize("weight", ["0.09", "500.01"])
+# 허용 범위를 벗어난 체중 문자열을 거부하는지 확인한다.
 def test_weight_request_rejects_values_outside_range(weight: str) -> None:
     with pytest.raises(ValidationError):
         WeightRecordCreate.model_validate({"weight_kg": weight})
 
-# 문자열이 아니거나 허용된 십진수 표기가 아닌 값을 거부하는지 확인한다.
 @pytest.mark.parametrize("weight", [70.5, "1e2", "70,5"])
+# 문자열이 아니거나 허용된 십진수 표기가 아닌 값을 거부하는지 확인한다.
 def test_weight_request_rejects_invalid_decimal_formats(weight: object) -> None:
     with pytest.raises(ValidationError):
         WeightRecordCreate.model_validate({"weight_kg": weight})
@@ -49,8 +49,8 @@ def test_created_at_is_response_only() -> None:
     assert "created_at" in WeightRecordResponse.model_fields
     assert "created_at" not in WeightRecordCreate.model_fields
 
-# 허용 범위의 양 끝 체중값을 받아들이는지 확인한다.
 @pytest.mark.parametrize("weight", ["0.10", "500.00"])
+# 허용 범위의 양 끝 체중값을 받아들이는지 확인한다.
 def test_weight_request_accepts_range_boundaries(weight: str) -> None:
     payload = WeightRecordCreate.model_validate({"weight_kg": weight})
 

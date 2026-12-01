@@ -1,15 +1,20 @@
-from datetime import datetime, timezone, timedelta
-
-from login_service import delete_expired_login_failures, get_or_create_login_failure, record_login_failure, LoginRateLimitError, authenticate_user_with_rate_limit
-from user_service import register_user, InvalidCredentialsError
-
-from settings import settings
-from sqlalchemy import select
-from models import LoginFailure
+from datetime import datetime, timedelta, timezone
 from unittest.mock import Mock
 
-import pytest
 import login_service
+import pytest
+from sqlalchemy import select
+
+from login_service import (
+    LoginRateLimitError,
+    authenticate_user_with_rate_limit,
+    delete_expired_login_failures,
+    get_or_create_login_failure,
+    record_login_failure,
+)
+from models import LoginFailure
+from settings import settings
+from user_service import InvalidCredentialsError, register_user
 
 # 새 이메일의 로그인 실패 기록이 기본값으로 생성되는지 확인한다.
 def test_get_or_create_login_failure_creates_record(postgres_db):
@@ -54,7 +59,7 @@ def test_record_login_failure_blocks_at_limit(postgres_db, monkeypatch):
 
     for expected_count in range(1, 5):
         record_login_failure(failure, now)
-        assert failure.failure_count == expected_count 
+        assert failure.failure_count == expected_count
         assert failure.blocked_until is None
 
     record_login_failure(failure, now)

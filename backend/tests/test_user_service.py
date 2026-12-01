@@ -1,18 +1,29 @@
 from unittest.mock import Mock
-from sqlalchemy.orm import Session
-from sqlalchemy import create_engine, select
-from database import database_url
-from user_service import register_user, DuplicateEmailError, authenticate_user, InvalidCredentialsError
-from models import User
-import pytest
-import user_service
 
+import pytest
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+import user_service
+from models import User
+from user_service import (
+    DuplicateEmailError,
+    InvalidCredentialsError,
+    authenticate_user,
+    register_user,
+)
 
 # 회원가입 사용자가 정규화한 이메일로 DB에 저장되는지 확인한다.
 def test_register_user_saves_normalized_email(postgres_db):
-    user = register_user(postgres_db, "  Step16.New@EXAMPLE.COM  ", "demo-password")
+    user = register_user(
+        postgres_db,
+        "  Step16.New@EXAMPLE.COM  ",
+        "demo-password",
+    )
     assert user.id is not None
-    saved_email = postgres_db.scalar(select(User.email).where(User.id == user.id))
+    saved_email = postgres_db.scalar(
+        select(User.email).where(User.id == user.id)
+    )
     assert saved_email == "step16.new@example.com"
 
 # 사전 검사를 건너뛴 DB 중복 오류를 롤백하고 기존 사용자를 다시 조회할 수 있는지 확인한다.
@@ -35,14 +46,22 @@ def test_register_user_rejects_existing_email():
     db.scalar.return_value = User(email="test.user@example.com")
     with pytest.raises(DuplicateEmailError):
         register_user(db, "test.user@example.com", "demo-password")
-    
+
     db.add.assert_not_called()
     db.commit.assert_not_called()
 
 # 로그인 이메일을 정규화하고 올바른 비밀번호로 등록 사용자를 인증하는지 확인한다.
 def test_authenticate_user_accepts_valid_credentials(postgres_db):
-    registered_user = register_user(postgres_db, "step19.auth@example.com", "demo-password")
-    authenticated_user = authenticate_user(postgres_db, "  Step19.Auth@EXAMPLE.COM  ", "demo-password")
+    registered_user = register_user(
+        postgres_db,
+        "step19.auth@example.com",
+        "demo-password",
+    )
+    authenticated_user = authenticate_user(
+        postgres_db,
+        "  Step19.Auth@EXAMPLE.COM  ",
+        "demo-password",
+    )
     assert authenticated_user.id == registered_user.id
 
 # 등록된 사용자의 비밀번호가 틀리면 인증을 거부하는지 확인한다.

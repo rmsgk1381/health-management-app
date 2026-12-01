@@ -21,7 +21,7 @@ def generate_session_token() -> str:
     return secrets.token_urlsafe(32)
 
 def hash_session_token(token: str) -> str:
-    return hashlib.sha256(token.encode('utf-8')).hexdigest()
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
 def is_allowed_origin(origin: str | None) -> bool:
     return origin == settings.FRONTEND_ORIGIN

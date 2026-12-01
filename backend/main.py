@@ -1,14 +1,16 @@
 import re
 from datetime import datetime, timezone
 from decimal import Decimal
+from typing import Literal
 from uuid import UUID
 
-from fastapi import Depends, FastAPI, Request, Response
+from fastapi import Depends, FastAPI, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 from pydantic import BaseModel, EmailStr, Field, field_validator, AwareDatetime
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from database import get_db
@@ -17,16 +19,11 @@ from login_service import (
     delete_expired_login_failures,
     LoginRateLimitError,
 )
+from models import WeightRecord
 from security import (
     generate_session_token,
     hash_session_token,
     is_allowed_origin,
-)
-from settings import settings
-from user_service import (
-    register_user,
-    DuplicateEmailError,
-    InvalidCredentialsError,
 )
 from session_service import (
     AuthSession,
@@ -38,9 +35,32 @@ from session_service import (
     delete_invalid_sessions,
     update_session_csrf_token,
 )
+from settings import settings
+from user_service import (
+    register_user,
+    DuplicateEmailError,
+    InvalidCredentialsError,
+)
 
 class HealthResponse(BaseModel):
     status: str
+
+class RegisterRequest(BaseModel):
+    email: EmailStr
+    password: str = Field(min_length=1)
+
+class LoginRequest(BaseModel):
+    email: EmailStr
+    password: str = Field(min_length=1)
+
+class RegisterResponse(BaseModel):
+    id: UUID
+    email: str
+
+class LoginResponse(BaseModel):
+    id: UUID
+    email: str
+    csrf_token: str
 
 class WeightRecordCreate(BaseModel):
     weight_kg: Decimal
@@ -69,23 +89,6 @@ class WeightRecordResponse(BaseModel):
     weight_kg: Decimal
     created_at: AwareDatetime
     note: str | None
-
-class RegisterRequest(BaseModel):
-    email: EmailStr
-    password: str = Field(min_length=1)
-
-class LoginRequest(BaseModel):
-    email: EmailStr
-    password: str = Field(min_length=1)
-
-class RegisterResponse(BaseModel):
-    id: UUID
-    email: str
-
-class LoginResponse(BaseModel):
-    id: UUID
-    email: str
-    csrf_token: str
 
 class InvalidSessionError(Exception):
     pass
@@ -340,6 +343,81 @@ def get_me(
     session: AuthSession = Depends(require_authenticated_session),
 ) -> MeResponse:
     return MeResponse(id=session.user.id, email=session.user.email)
+
+@app.get(
+    "/api/v1/weight-records",
+    response_model=list[WeightRecordResponse],
+)
+def list_weight_records(
+    limit: int = Query(default=20, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    sort: Literal["asc", "desc"] = Query(default="desc"),
+    session: AuthSession = Depends(require_authenticated_session),
+    db: Session = Depends(get_db),
+) -> list[WeightRecordResponse]:
+    statement = select(WeightRecord).where(
+        WeightRecord.user_id == session.user_id
+    )
+
+    if sort == "asc":
+        statement = statement.order_by(
+            WeightRecord.created_at.asc(),
+            WeightRecord.id.asc(),
+        )
+    else:
+        statement = statement.order_by(
+            WeightRecord.created_at.desc(),
+            WeightRecord.id.desc(),
+        )
+    statement = statement.offset(offset).limit(limit)
+
+    records = db.scalars(statement).all()
+    return [
+        WeightRecordResponse(
+            id=record.id,
+            weight_kg=record.weight_kg,
+            created_at=record.created_at,
+            note=record.note,
+        )
+        for record in records
+    ]
+
+@app.post(
+    "/api/v1/weight-records",
+    response_model=WeightRecordResponse,
+    status_code=201,
+)
+def create_weight_record(
+    request: Request,
+    payload: WeightRecordCreate,
+    session: AuthSession = Depends(require_authenticated_session),
+    db: Session = Depends(get_db),
+) -> WeightRecordResponse:
+    require_allowed_origin(request)
+
+    csrf_token = request.headers.get("x-csrf-token")
+    if (
+        csrf_token is None
+        or session.csrf_token_hash is None
+        or hash_session_token(csrf_token) != session.csrf_token_hash
+    ):
+        raise CsrfValidationError()
+
+    record = WeightRecord(
+        user_id=session.user_id,
+        weight_kg=payload.weight_kg,
+        note=payload.note,
+    )
+    db.add(record)
+    db.commit()
+    db.refresh(record)
+
+    return WeightRecordResponse(
+        id=record.id,
+        weight_kg=record.weight_kg,
+        created_at=record.created_at,
+        note=record.note,
+    )
 
 @app.post("/api/v1/auth/logout", status_code=204)
 def logout(

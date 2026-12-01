@@ -1,18 +1,18 @@
-from datetime import datetime, timezone, timedelta
+from datetime import datetime, timedelta, timezone
+from decimal import Decimal
+from http.cookies import SimpleCookie
 
 from fastapi.testclient import TestClient
 import pytest
+from sqlalchemy import select
 
-from main import app
 from database import get_db
+from main import app
+from models import LoginFailure, Session as AuthSession, WeightRecord
+from security import hash_session_token
+from session_service import create_session, find_session_by_token
 from settings import settings
 from user_service import register_user
-from session_service import create_session, find_session_by_token
-
-from sqlalchemy import select
-from models import LoginFailure, Session as AuthSession
-from security import hash_session_token
-from http.cookies import SimpleCookie
 
 client = TestClient(app, headers={"Origin": settings.FRONTEND_ORIGIN})
 
@@ -110,7 +110,7 @@ def test_register_returns_409_for_duplicate_email(postgres_db, monkeypatch):
     )
     assert response2.status_code == 409
     assert response2.json()["error"]["code"] == "DUPLICATE_EMAIL"
-    
+
 
 # 빈 비밀번호로 회원가입을 요청하면 422를 반환하는지 확인한다.
 def test_register_returns_422_when_password_is_empty(postgres_db, monkeypatch):
@@ -380,8 +380,8 @@ def test_get_me_rejects_missing_or_unknown_session_token(
         }
     }
 
-# 절대·유휴 만료 또는 폐기된 세션은 내 정보 요청에서 공통 401로 거부한다.
 @pytest.mark.parametrize("expired_state", ["absolute", "idle", "revoked"])
+# 절대·유휴 만료 또는 폐기된 세션은 내 정보 요청에서 공통 401로 거부한다.
 def test_get_me_rejects_expired_or_revoked_session(
     expired_state, postgres_db, monkeypatch
 ):
@@ -409,6 +409,208 @@ def test_get_me_rejects_expired_or_revoked_session(
     with TestClient(app) as test_client:
         test_client.cookies.set(settings.SESSION_COOKIE_NAME, token)
         response = test_client.get("/api/v1/users/me")
+
+    assert response.status_code == 401
+    assert response.json()["error"]["code"] == "INVALID_SESSION"
+
+# 인증된 사용자의 체중 등록이 DB에 저장되고 생성값을 응답하는지 확인한다.
+def test_post_weight_records_creates_record(
+    postgres_db,
+    monkeypatch,
+) -> None:
+    monkeypatch.setitem(app.dependency_overrides, get_db, lambda: postgres_db)
+    user = register_user(
+        postgres_db,
+        "step26.weight-create@example.com",
+        "testpassword",
+    )
+    csrf_token = "step26-weight-create-csrf"
+    session_token = create_session(
+        postgres_db,
+        user.id,
+        csrf_token=csrf_token,
+    )
+
+    with TestClient(
+        app,
+        headers={"Origin": settings.FRONTEND_ORIGIN},
+    ) as test_client:
+        test_client.cookies.set(settings.SESSION_COOKIE_NAME, session_token)
+        response = test_client.post(
+            "/api/v1/weight-records",
+            json={
+                "weight_kg": "70.50",
+                "note": "Step 26 registration",
+            },
+            headers={"X-CSRF-Token": csrf_token},
+        )
+
+    record = postgres_db.scalar(
+        select(WeightRecord).where(WeightRecord.user_id == user.id)
+    )
+    assert response.status_code == 201
+    assert record is not None
+
+    assert record.user_id == user.id
+    assert record.note == "Step 26 registration"
+    assert response.json()["weight_kg"] == "70.50"
+
+    assert response.json()["id"] == str(record.id)
+    assert "created_at" in response.json()
+
+@pytest.mark.parametrize("csrf_header", [None, "wrong-step26-csrf"])
+# CSRF 토큰이 없거나 틀린 체중 등록 요청을 거부하고 기록을 저장하지 않는지 확인한다.
+def test_post_weight_records_rejects_invalid_csrf(
+    csrf_header,
+    postgres_db,
+    monkeypatch,
+) -> None:
+    monkeypatch.setitem(app.dependency_overrides, get_db, lambda: postgres_db)
+    user = register_user(
+        postgres_db,
+        "step26.weight-csrf@example.com",
+        "testpassword",
+    )
+    session_token = create_session(
+        postgres_db,
+        user.id,
+        csrf_token="correct-step26-csrf",
+    )
+
+    headers = (
+        {"X-CSRF-Token": csrf_header}
+        if csrf_header is not None
+        else {}
+    )
+    with TestClient(
+        app,
+        headers={"Origin": settings.FRONTEND_ORIGIN},
+    ) as test_client:
+        test_client.cookies.set(settings.SESSION_COOKIE_NAME, session_token)
+        response = test_client.post(
+            "/api/v1/weight-records",
+            json={"weight_kg": "70.50"},
+            headers=headers,
+        )
+
+    record = postgres_db.scalar(
+        select(WeightRecord).where(WeightRecord.user_id == user.id)
+    )
+
+    assert response.status_code == 403
+    assert response.json()["error"]["code"] == "CSRF_VALIDATION_FAILED"
+    assert record is None
+
+# 기본 최신순, 사용자별 필터, 오름차순 페이지네이션을 목록 API에서 확인한다.
+def test_get_weight_records_returns_own_records_newest_first(
+    postgres_db,
+    monkeypatch,
+) -> None:
+    monkeypatch.setitem(app.dependency_overrides, get_db, lambda: postgres_db)
+    user = register_user(
+        postgres_db,
+        "step26.weight-list@example.com",
+        "testpassword",
+    )
+    other_user = register_user(
+        postgres_db,
+        "step26.other-weight-list@example.com",
+        "testpassword",
+    )
+
+    older_record = WeightRecord(
+        user_id=user.id,
+        weight_kg=Decimal("68.00"),
+        note="older",
+        created_at=datetime(2026, 11, 29, 10, 0, tzinfo=timezone.utc),
+    )
+    newer_record = WeightRecord(
+        user_id=user.id,
+        weight_kg=Decimal("70.00"),
+        note="newer",
+        created_at=datetime(2026, 11, 30, 10, 0, tzinfo=timezone.utc),
+    )
+    other_record = WeightRecord(
+        user_id=other_user.id,
+        weight_kg=Decimal("80.00"),
+        note="other user",
+        created_at=datetime(2026, 12, 1, 10, 0, tzinfo=timezone.utc),
+    )
+    postgres_db.add_all([older_record, newer_record, other_record])
+    postgres_db.commit()
+
+    session_token = create_session(postgres_db, user.id)
+    with TestClient(
+        app,
+        headers={"Origin": settings.FRONTEND_ORIGIN},
+    ) as test_client:
+        test_client.cookies.set(settings.SESSION_COOKIE_NAME, session_token)
+        response = test_client.get("/api/v1/weight-records")
+
+        ascending_page_response = test_client.get(
+            "/api/v1/weight-records",
+            params={"sort": "asc", "limit": 1, "offset": 1},
+        )
+
+    assert response.status_code == 200
+    assert [item["id"] for item in response.json()] == [
+        str(newer_record.id),
+        str(older_record.id),
+    ]
+
+    assert ascending_page_response.status_code == 200
+    assert [item["id"] for item in ascending_page_response.json()] == [
+        str(newer_record.id)
+    ]
+
+@pytest.mark.parametrize(
+    "query_params",
+    [
+        {"limit": 0},
+        {"limit": 101},
+        {"offset": -1},
+        {"sort": "sideways"},
+    ],
+)
+# 허용 범위를 벗어난 페이지네이션 값과 정렬 값을 422로 거부하는지 확인한다.
+def test_get_weight_records_rejects_invalid_query_parameters(
+    query_params: dict[str, int | str],
+    postgres_db,
+    monkeypatch,
+) -> None:
+    monkeypatch.setitem(app.dependency_overrides, get_db, lambda: postgres_db)
+    user = register_user(
+        postgres_db,
+        "step26.weight-query-validation@example.com",
+        "testpassword",
+    )
+    session_token = create_session(postgres_db, user.id)
+
+    with TestClient(
+        app,
+        headers={"Origin": settings.FRONTEND_ORIGIN},
+    ) as test_client:
+        test_client.cookies.set(settings.SESSION_COOKIE_NAME, session_token)
+        response = test_client.get(
+            "/api/v1/weight-records",
+            params=query_params,
+        )
+
+    assert response.status_code == 422
+
+@pytest.mark.parametrize("token", [None, "unknown-dummy-session-token"])
+# 세션 쿠키가 없거나 알 수 없는 목록 요청을 401 인증 오류로 거부하는지 확인한다.
+def test_get_weight_records_rejects_missing_or_unknown_session(
+    token,
+    postgres_db,
+    monkeypatch,
+) -> None:
+    monkeypatch.setitem(app.dependency_overrides, get_db, lambda: postgres_db)
+
+    with TestClient(app) as test_client:
+        if token is not None:
+            test_client.cookies.set(settings.SESSION_COOKIE_NAME, token)
+        response = test_client.get("/api/v1/weight-records")
 
     assert response.status_code == 401
     assert response.json()["error"]["code"] == "INVALID_SESSION"

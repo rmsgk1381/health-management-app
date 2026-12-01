@@ -1,14 +1,13 @@
 from pathlib import Path
 from typing import Literal
 from pydantic import PositiveInt
-
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 class Settings(BaseSettings):
 
     model_config = SettingsConfigDict(
-        env_file = Path(__file__).parent / ".env",
-        env_file_encoding = "utf-8"
+        env_file=Path(__file__).parent / ".env",
+        env_file_encoding="utf-8",
     )
 
     APP_ENV: Literal["development", "test"] = "development"

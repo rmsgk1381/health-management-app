@@ -1,16 +1,15 @@
 from datetime import datetime, timedelta, timezone
-
-from sqlalchemy import delete, or_
-from settings import settings
 from math import ceil
 
-from models import LoginFailure, User
-
+from sqlalchemy import delete, or_
 from sqlalchemy.dialects.postgresql import insert
-from sqlalchemy.orm import Session
 from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import Session
+
+from models import LoginFailure, User
 from security import normalize_email
-from user_service import authenticate_user, InvalidCredentialsError
+from settings import settings
+from user_service import InvalidCredentialsError, authenticate_user
 
 class LoginRateLimitError(Exception):
     def __init__(self, retry_after: int) -> None:
@@ -45,7 +44,7 @@ def get_or_create_login_failure(
 
     if failure is None:
         raise RuntimeError("Failed to get or create LoginFailure record.")
-    else: 
+    else:
         return failure
 
 def record_login_failure(failure: LoginFailure, now: datetime) -> None:

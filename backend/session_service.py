@@ -1,9 +1,9 @@
 from datetime import datetime, timedelta, timezone
 from uuid import UUID
 
-from sqlalchemy import select, delete, or_
-from sqlalchemy.orm import Session
+from sqlalchemy import delete, or_, select
 from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import Session
 
 from models import Session as AuthSession
 from security import generate_session_token, hash_session_token
@@ -60,7 +60,11 @@ def is_session_valid(session: AuthSession, now: datetime) -> bool:
         and idle_expires_at > now
     )
 
-def update_session_activity(db: Session, session: AuthSession, now: datetime) -> None:
+def update_session_activity(
+    db: Session,
+    session: AuthSession,
+    now: datetime,
+) -> None:
     session.last_seen_at = now
     db.commit()
 
@@ -99,7 +103,7 @@ def delete_invalid_sessions(
             AuthSession.revoked_at.is_not(None),
             AuthSession.expires_at <= now,
             AuthSession.last_seen_at <= idle_cutoff,
-        )
+        ),
     )
 
     try:

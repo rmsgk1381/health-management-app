@@ -1,9 +1,20 @@
-from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
-from sqlalchemy.schema import FetchedValue
-from sqlalchemy import String, Uuid, text, DateTime, func, ForeignKey, Numeric, CheckConstraint, Integer
-from uuid import UUID
 from datetime import datetime
 from decimal import Decimal
+from uuid import UUID
+
+from sqlalchemy import (
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    Integer,
+    Numeric,
+    String,
+    Uuid,
+    func,
+    text,
+)
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
+from sqlalchemy.schema import FetchedValue
 
 class Base(DeclarativeBase):
     pass

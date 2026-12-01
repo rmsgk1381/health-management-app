@@ -41,9 +41,11 @@ def test_create_session_uses_configured_expiration(postgres_db, monkeypatch):
     monkeypatch.setattr(settings, "SESSION_ABSOLUTE_TIMEOUT_SECONDS", ttl)
 
     user = register_user(
-            postgres_db, "step19.session@example.com", "testpassword"
-        )
-    
+        postgres_db,
+        "step19.session@example.com",
+        "testpassword",
+    )
+
     before = datetime.now(timezone.utc)
     create_session(postgres_db, user.id)
     after = datetime.now(timezone.utc)
@@ -62,8 +64,10 @@ def test_create_session_uses_configured_expiration(postgres_db, monkeypatch):
 # DB 저장 실패를 롤백한 뒤 같은 DB 세션으로 정상 세션을 생성할 수 있는지 확인한다.
 def test_create_session_rolls_back_on_database_error(postgres_db):
     user = register_user(
-                postgres_db, "step19.session@example.com", "testpassword"
-            )
+        postgres_db,
+        "step19.session@example.com",
+        "testpassword",
+    )
     with pytest.raises(IntegrityError):
         create_session(postgres_db, uuid4())
 
@@ -75,8 +79,8 @@ def test_create_session_rolls_back_on_database_error(postgres_db):
     assert saved_session is not None
     assert saved_session.session_token_hash == hash_session_token(token)
 
-# 활성·폐기·절대 만료·유휴 만료 상태를 각각 올바르게 판정하는지 확인한다.
 @pytest.mark.parametrize("state", ["active", "revoked", "absolute", "idle"])
+# 활성·폐기·절대 만료·유휴 만료 상태를 각각 올바르게 판정하는지 확인한다.
 def test_is_session_valid_checks_all_expiration_conditions(state):
     now = datetime.now(timezone.utc)
     session = AuthSession(
